@@ -56,6 +56,33 @@ export const useGetSnippetById = (id: string) => {
   });
 };
 
+export const formattedSnippetKey = (id: string) => ['snippet', id, 'formatted']
+
+/**
+ * La versión formateada del snippet (US #13), que el backend guarda aparte del original.
+ * Devuelve null si todavía no existe (404): el formateo es asíncrono y se borra al editar el código,
+ * así que mientras se muestra se vuelve a consultar hasta que llegue.
+ */
+export const useGetFormattedSnippet = (id: string, enabled: boolean) => {
+  const snippetOperations = useSnippetsOperations()
+
+  return useQuery<string | null, Error>(
+      formattedSnippetKey(id),
+      async () => {
+        try {
+          return await snippetOperations.downloadSnippet(id, 'formatted')
+        } catch (error) {
+          if (isAxiosError(error) && error.response?.status === 404) return null
+          throw error
+        }
+      },
+      {
+        enabled: enabled && !!id,
+        refetchInterval: data => data === null ? 5000 : false,
+      },
+  )
+}
+
 export const useDownloadSnippet = () => {
   const snippetOperations = useSnippetsOperations()
   const reportError = useReportError()
