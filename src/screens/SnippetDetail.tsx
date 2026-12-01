@@ -4,14 +4,29 @@ import {highlight, languages} from "prismjs";
 import "prismjs/components/prism-clike";
 import "prismjs/components/prism-javascript";
 import "prismjs/themes/prism-okaidia.css";
-import {Box, CircularProgress, IconButton, Menu, MenuItem, TextField, Tooltip, Typography} from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  IconButton,
+  Menu,
+  MenuItem,
+  TextField,
+  ToggleButton,
+  ToggleButtonGroup,
+  Tooltip,
+  Typography
+} from "@mui/material";
 import CloseIcon from '@mui/icons-material/Close';
 import {
   useUpdateSnippetById
 } from "../utils/queries.tsx";
 import {
   automaticTestRunKey,
+  formattedSnippetKey,
   useDownloadSnippet,
+  useGetFormattedSnippet,
   useGetSnippetById,
   useShareSnippet,
   useUpdateSnippetFromFile
@@ -45,15 +60,25 @@ export const SnippetDetail = (props: SnippetDetailProps) => {
   const [deleteConfirmationModalOpen, setDeleteConfirmationModalOpen] = useState(false)
   const [testModalOpened, setTestModalOpened] = useState(false);
   const [downloadAnchor, setDownloadAnchor] = useState<HTMLElement | null>(null)
+  const [view, setView] = useState<SnippetContentVersion>('original')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const {data: snippet, isLoading, isError, error: loadError, refetch} = useGetSnippetById(id);
+  const {
+    data: formatted,
+    isLoading: isFormattedLoading,
+    isError: isFormattedError,
+    error: formattedError,
+    refetch: refetchFormatted,
+  } = useGetFormattedSnippet(id, view === 'formatted')
   const {mutate: shareSnippet, isLoading: loadingShare} = useShareSnippet()
   const {mutate: downloadSnippet, isLoading: isDownloading} = useDownloadSnippet()
   // El listado también cambia al guardar (por ejemplo vuelve a "pending"), y cada guardado
   // dispara la corrida automática de los tests (US #16): se vuelve a consultar para empezar a seguirla.
   const refreshAfterSave = async () => {
     await queryClient.invalidateQueries(['snippet', id])
+    // Al cambiar el código el backend borra la versión formateada vieja y pide una nueva.
+    await queryClient.invalidateQueries(formattedSnippetKey(id))
     await queryClient.invalidateQueries('listSnippets')
     await queryClient.invalidateQueries(automaticTestRunKey(id))
   }
@@ -197,21 +222,69 @@ export const SnippetDetail = (props: SnippetDetailProps) => {
                 ))}
               </Box>
             )}
+            <Box display="flex" alignItems="center" gap={2} pb={1}>
+              <ToggleButtonGroup size="small" exclusive value={view}
+                                 onChange={(_, value: SnippetContentVersion | null) => value && setView(value)}>
+                <ToggleButton value="original">Original</ToggleButton>
+                <ToggleButton value="formatted">Formatted</ToggleButton>
+              </ToggleButtonGroup>
+              {view === 'formatted' && !!formatted && formatted !== code && (
+                  // Lleva el formateado al editor; queda como cambio sin guardar, igual que una edición a mano.
+                  <Button size="small" onClick={() => {
+                    setCode(formatted)
+                    setView('original')
+                  }}>
+                    Use formatted in editor
+                  </Button>
+              )}
+            </Box>
+            {view === 'formatted' && hasChanges && (
+                <Box pb={1}>
+                  <Alert severity="info">You have unsaved changes: the formatted version is of the last saved code.</Alert>
+                </Box>
+            )}
             <Box display={"flex"} gap={2}>
-              <Bòx flex={1} height={"fit-content"} overflow={"none"} minHeight={"500px"} bgcolor={'black'} color={'white'} code={code}>
-                <Editor
-                    value={code}
-                    padding={10}
-                    onValueChange={(code) => setCode(code)}
-                    highlight={(code) => highlight(code, languages.js, "javascript")}
-                    maxLength={1000}
-                    style={{
-                      minHeight: "500px",
-                      fontFamily: "monospace",
-                      fontSize: 17,
-                    }}
-                />
-              </Bòx>
+              {view === 'original' ? (
+                  <Bòx flex={1} height={"fit-content"} overflow={"none"} minHeight={"500px"} bgcolor={'black'} color={'white'} code={code}>
+                    <Editor
+                        value={code}
+                        padding={10}
+                        onValueChange={(code) => setCode(code)}
+                        highlight={(code) => highlight(code, languages.js, "javascript")}
+                        maxLength={1000}
+                        style={{
+                          minHeight: "500px",
+                          fontFamily: "monospace",
+                          fontSize: 17,
+                        }}
+                    />
+                  </Bòx>
+              ) : isFormattedLoading ? (
+                  <CircularProgress/>
+              ) : isFormattedError ? (
+                  <Box flex={1}><ApiErrorAlert error={formattedError} onRetry={() => refetchFormatted()}/></Box>
+              ) : formatted == null ? (
+                  <Box flex={1}>
+                    <Alert severity="info" icon={<CircularProgress size={18}/>}>
+                      The formatted version is not available yet. It is generated after each save using your formatting rules.
+                    </Alert>
+                  </Box>
+              ) : (
+                  <Bòx flex={1} height={"fit-content"} overflow={"none"} minHeight={"500px"} bgcolor={'black'} color={'white'} code={formatted}>
+                    <Editor
+                        value={formatted}
+                        padding={10}
+                        readOnly
+                        onValueChange={() => {}}
+                        highlight={(code) => highlight(code, languages.js, "javascript")}
+                        style={{
+                          minHeight: "500px",
+                          fontFamily: "monospace",
+                          fontSize: 17,
+                        }}
+                    />
+                  </Bòx>
+              )}
             </Box>
             <Box marginTop={2}>
               <AutomaticTestRunPanel snippetId={id} hasUnsavedChanges={hasChanges}
